@@ -1,0 +1,158 @@
+// JavDB -> Jable/MissAV search -> JavPlay shortcut
+// Stash response script
+
+const body = typeof $response !== "undefined" && $response.body ? $response.body : "";
+
+if (!body) {
+  $done({});
+} else {
+  const code = extractMovieNumber(body);
+  if (!code) {
+    console.log("[JavDB-SenPlayer] 未找到当前影片番号");
+    $done({ body });
+  } else {
+    const key = code.toLowerCase();
+    const cacheKey = "javdb_search_lock_" + key;
+    const now = Date.now();
+    let last = 0;
+
+    if (typeof $persistentStore !== "undefined") {
+      last = parseInt($persistentStore.read(cacheKey) || "0", 10) || 0;
+    }
+    if (now - last < 10000) {
+      $done({ body });
+    } else {
+      if (typeof $persistentStore !== "undefined") {
+        $persistentStore.write(String(now), cacheKey);
+      }
+      console.log("[JavDB-SenPlayer] 开始搜索番号：" + key.toUpperCase());
+      searchJable(key, body);
+    }
+  }
+}
+
+function extractMovieNumber(text) {
+  try {
+    const data = JSON.parse(text);
+    const candidates = [
+      data && data.data && data.data.movie && data.data.movie.number,
+      data && data.movie && data.movie.number
+    ];
+    for (const value of candidates) {
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  } catch (_) {}
+
+  // Fallback: restrict extraction to the current movie object.
+  const m = text.match(/"movie"\s*:\s*\{[\s\S]*?"number"\s*:\s*"([^"\\]+)"/i);
+  return m ? m[1].trim() : "";
+}
+
+function headers(referer) {
+  return {
+    "User-Agent":
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
+      "AppleWebKit/537.36 (KHTML, like Gecko) " +
+      "Chrome/120.0.0.0 Safari/537.36",
+    Accept:
+      "text/html,application/xhtml+xml,application/xml;q=0.9," +
+      "image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    Referer: referer
+  };
+}
+
+function statusOf(response) {
+  return response && (response.statusCode || response.status || 0);
+}
+
+function responseBody(response) {
+  return response && (response.body || response.data || "");
+}
+
+function searchJable(code, originalBody) {
+  const q = encodeURIComponent(code);
+  const url =
+    "https://jable.tv/search/" + q +
+    "/?mode=async&function=get_block" +
+    "&block_id=list_videos_videos_list_search_result&q=" + q;
+
+  $httpClient.get({ url, headers: headers("https://jable.tv/") }, function (error, response) {
+    const html = responseBody(response);
+    const status = statusOf(response);
+    const page = extractJableUrl(html);
+
+    console.log("[JavDB-SenPlayer] Jable status=" + status);
+    if (!error && status >= 200 && status < 400 && page) {
+      handleSuccess(code, page, "Jable", originalBody);
+    } else {
+      console.log("[JavDB-SenPlayer] Jable 搜索失败，尝试 MissAV");
+      searchMissAV(code, originalBody);
+    }
+  });
+}
+
+function extractJableUrl(html) {
+  const patterns = [
+    /href=["'](https?:\\/\\/jable\\.tv\\/videos\\/[^"'?#]+\\/?)["']/i,
+    /href=["'](\\/videos\\/[^"'?#]+\\/?)["']/i
+  ];
+  for (const pattern of patterns) {
+    const m = String(html || "").match(pattern);
+    if (m) return m[1].startsWith("http") ? m[1] : "https://jable.tv" + m[1];
+  }
+  return "";
+}
+
+function searchMissAV(code, originalBody) {
+  const url = "https://missav.fans/cn/search/" + encodeURIComponent(code);
+
+  $httpClient.get({ url, headers: headers("https://missav.fans/") }, function (error, response) {
+    const html = responseBody(response);
+    const status = statusOf(response);
+    const page = extractMissAVUrl(html);
+
+    console.log("[JavDB-SenPlayer] MissAV status=" + status);
+    if (!error && status >= 200 && status < 400 && page) {
+      handleSuccess(code, page, "MissAV", originalBody);
+    } else {
+      console.log("[JavDB-SenPlayer] Jable 和 MissAV 均未找到：" + code.toUpperCase());
+      $done({ body: originalBody });
+    }
+  });
+}
+
+function extractMissAVUrl(html) {
+  const text = String(html || "");
+  const patterns = [
+    /href=["'](https?:\\/\\/missav\\.fans\\/[^"'?#]+)["']/gi,
+    /href=["'](\\/(?:cn\\/)?[^"'?#]*\\/?)["']/gi
+  ];
+  for (const pattern of patterns) {
+    let m;
+    while ((m = pattern.exec(text))) {
+      const value = m[1];
+      if (/search|login|terms|privacy|contact|category|actress/i.test(value)) continue;
+      return value.startsWith("http") ? value : "https://missav.fans" + value;
+    }
+  }
+  return "";
+}
+
+function handleSuccess(code, pageUrl, source, originalBody) {
+  const shortcutUrl =
+    "shortcuts://run-shortcut?name=JavPlay&input=text&text=" +
+    encodeURIComponent(pageUrl);
+  const title = "解析成功 (" + source + "): " + code.toUpperCase();
+  console.log("[JavDB-SenPlayer] " + title);
+  console.log("[JavDB-SenPlayer] " + pageUrl);
+
+  if (typeof $notification !== "undefined" && $notification.post) {
+    try {
+      $notification.post(title, "已找到播放网页", "点击通知交给 Zipym 播放", { url: shortcutUrl });
+    } catch (_) {
+      $notification.post(title, "已找到播放网页", "点击通知交给 Zipym 播放", shortcutUrl);
+    }
+  }
+  $done({ body: originalBody });
+}
