@@ -94,8 +94,8 @@ function searchJable(code, originalBody) {
 
 function extractJableUrl(html) {
   const patterns = [
-    /href=["'](https?:\\/\\/jable\\.tv\\/videos\\/[^"'?#]+\\/?)["']/i,
-    /href=["'](\\/videos\\/[^"'?#]+\\/?)["']/i
+    /href=["'](https?:\/\/jable\.tv\/videos\/[^"'?#]+\/?)["']/i,
+    /href=["'](\/videos\/[^"'?#]+\/?)["']/i
   ];
   for (const pattern of patterns) {
     const m = String(html || "").match(pattern);
@@ -125,8 +125,8 @@ function searchMissAV(code, originalBody) {
 function extractMissAVUrl(html) {
   const text = String(html || "");
   const patterns = [
-    /href=["'](https?:\\/\\/missav\\.fans\\/[^"'?#]+)["']/gi,
-    /href=["'](\\/(?:cn\\/)?[^"'?#]*\\/?)["']/gi
+    /href=["'](https?:\/\/missav\.fans\/[^"'?#]+)["']/gi,
+    /href=["'](\/(?:cn\/)?[^"'?#]*\/?)["']/gi
   ];
   for (const pattern of patterns) {
     let m;
