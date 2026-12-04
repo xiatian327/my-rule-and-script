@@ -107,35 +107,65 @@ function extractJableUrl(html) {
 function searchMissAV(code, originalBody) {
   const url = "https://missav.fans/cn/search/" + encodeURIComponent(code);
 
-  $httpClient.get({ url, headers: headers("https://missav.fans/") }, function (error, response) {
-    const html = responseBody(response);
-    const status = statusOf(response);
-    const page = extractMissAVUrl(html);
+  $httpClient.get(
+    { url: url, headers: headers("https://missav.fans/") },
+    function (error, response) {
+      const html = responseBody(response);
+      const status = statusOf(response);
+      const page = extractMissAVUrl(html);
 
-    console.log("[JavDB-SenPlayer] MissAV status=" + status);
-    if (!error && status >= 200 && status < 400 && page) {
-      handleSuccess(code, page, "MissAV", originalBody);
-    } else {
-      console.log("[JavDB-SenPlayer] Jable 和 MissAV 均未找到：" + code.toUpperCase());
+      console.log("[JavDB-SenPlayer] MissAV status=" + status);
+      console.log("[JavDB-SenPlayer] MissAV result=" + page);
+
+      if (!error && status >= 200 && status < 400 && page) {
+        handleSuccess(code, page, "MissAV", originalBody);
+        return;
+      }
+
+      console.log(
+        "[JavDB-SenPlayer] Jable 和 MissAV 均未找到：" +
+          code.toUpperCase()
+      );
       $done({ body: originalBody });
     }
-  });
+  );
 }
 
 function extractMissAVUrl(html) {
   const text = String(html || "");
-  const patterns = [
-    /href=["'](https?:\/\/missav\.fans\/[^"'?#]+)["']/gi,
-    /href=["'](\/(?:cn\/)?[^"'?#]*\/?)["']/gi
-  ];
-  for (const pattern of patterns) {
-    let m;
-    while ((m = pattern.exec(text))) {
-      const value = m[1];
-      if (/search|login|terms|privacy|contact|category|actress/i.test(value)) continue;
-      return value.startsWith("http") ? value : "https://missav.fans" + value;
+  const linkPattern = /href\s*=\s*["']([^"']+)["']/gi;
+  let match;
+
+  while ((match = linkPattern.exec(text)) !== null) {
+    let url = match[1];
+    if (!url) continue;
+
+    if (url.indexOf("//") === 0) {
+      url = "https:" + url;
+    } else if (url.charAt(0) === "/") {
+      url = "https://missav.fans" + url;
     }
+
+    const lower = url.toLowerCase();
+    if (
+      lower.indexOf("missav.fans/cn/") === -1 ||
+      lower.indexOf("/search/") !== -1 ||
+      lower.indexOf("/login") !== -1 ||
+      lower.indexOf("/terms") !== -1 ||
+      lower.indexOf("/privacy") !== -1 ||
+      lower.indexOf("/contact") !== -1 ||
+      lower.indexOf("/category") !== -1 ||
+      lower.indexOf("/actress") !== -1 ||
+      lower.indexOf("/genre") !== -1 ||
+      lower.indexOf("/maker") !== -1 ||
+      lower === "https://missav.fans/cn/"
+    ) {
+      continue;
+    }
+
+    return url.split("#")[0].split("?")[0];
   }
+
   return "";
 }
 
