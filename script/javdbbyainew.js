@@ -8,7 +8,7 @@ if (!body) {
 } else {
   const code = extractMovieNumber(body);
   if (!code) {
-    console.log("[JavDB-SenPlayer] 未找到当前影片番号");
+    console.log("[JavDB-Zipym] 未找到当前影片番号");
     $done({ body });
   } else {
     const key = code.toLowerCase();
@@ -25,7 +25,7 @@ if (!body) {
       if (typeof $persistentStore !== "undefined") {
         $persistentStore.write(String(now), cacheKey);
       }
-      console.log("[JavDB-SenPlayer] 开始搜索番号：" + key.toUpperCase());
+      console.log("[JavDB-Zipym] 开始搜索番号：" + key.toUpperCase());
       searchJable(key, body);
     }
   }
@@ -67,7 +67,10 @@ function statusOf(response) {
 }
 
 function responseBody(response) {
-  return response && (response.body || response.data || "");
+  if (!response) return "";
+  if (typeof response.body === "string") return response.body;
+  if (typeof response.data === "string") return response.data;
+  return "";
 }
 
 function searchJable(code, originalBody) {
@@ -82,11 +85,11 @@ function searchJable(code, originalBody) {
     const status = statusOf(response);
     const page = extractJableUrl(html);
 
-    console.log("[JavDB-SenPlayer] Jable status=" + status);
+    console.log("[JavDB-Zipym] Jable status=" + status);
     if (!error && status >= 200 && status < 400 && page) {
       handleSuccess(code, page, "Jable", originalBody);
     } else {
-      console.log("[JavDB-SenPlayer] Jable 搜索失败，尝试 MissAV");
+      console.log("[JavDB-Zipym] Jable 搜索失败，尝试 MissAV");
       searchMissAV(code, originalBody);
     }
   });
@@ -112,10 +115,11 @@ function searchMissAV(code, originalBody) {
     function (error, response) {
       const html = responseBody(response);
       const status = statusOf(response);
-      const page = extractMissAVUrl(html);
+      const page = extractMissAVUrl(html, code);
 
-      console.log("[JavDB-SenPlayer] MissAV status=" + status);
-      console.log("[JavDB-SenPlayer] MissAV result=" + page);
+      console.log("[JavDB-Zipym] MissAV status=" + status);
+      console.log("[JavDB-Zipym] MissAV body length=" + String(html).length);
+      console.log("[JavDB-Zipym] MissAV result=" + page);
 
       if (!error && status >= 200 && status < 400 && page) {
         handleSuccess(code, page, "MissAV", originalBody);
@@ -123,7 +127,7 @@ function searchMissAV(code, originalBody) {
       }
 
       console.log(
-        "[JavDB-SenPlayer] Jable 和 MissAV 均未找到：" +
+        "[JavDB-Zipym] Jable 和 MissAV 均未找到：" +
           code.toUpperCase()
       );
       $done({ body: originalBody });
@@ -131,22 +135,20 @@ function searchMissAV(code, originalBody) {
   );
 }
 
-function extractMissAVUrl(html) {
+function extractMissAVUrl(html, code) {
   const text = String(html || "");
+  const wanted = String(code || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const linkPattern = /href\s*=\s*["']([^"']+)["']/gi;
   let match;
 
   while ((match = linkPattern.exec(text)) !== null) {
     let url = match[1];
     if (!url) continue;
-
-    if (url.indexOf("//") === 0) {
-      url = "https:" + url;
-    } else if (url.charAt(0) === "/") {
-      url = "https://missav.fans" + url;
-    }
+    if (url.indexOf("//") === 0) url = "https:" + url;
+    else if (url.charAt(0) === "/") url = "https://missav.fans" + url;
 
     const lower = url.toLowerCase();
+    const normalized = lower.replace(/[^a-z0-9]/g, "");
     if (
       lower.indexOf("missav.fans/cn/") === -1 ||
       lower.indexOf("/search/") !== -1 ||
@@ -159,14 +161,15 @@ function extractMissAVUrl(html) {
       lower.indexOf("/genre") !== -1 ||
       lower.indexOf("/maker") !== -1 ||
       lower === "https://missav.fans/cn/"
-    ) {
-      continue;
-    }
+    ) continue;
 
-    return url.split("#")[0].split("?")[0];
+    if (normalized.indexOf(wanted) !== -1 || /\/cn\/[^/]+/.test(lower)) {
+      return url.split("#")[0].split("?")[0];
+    }
   }
 
-  return "";
+  const fallback = text.match(/https?:\/\/missav\.fans\/cn\/[a-z0-9][a-z0-9-]+/i);
+  return fallback ? fallback[0] : "";
 }
 
 function handleSuccess(code, pageUrl, source, originalBody) {
@@ -174,8 +177,8 @@ function handleSuccess(code, pageUrl, source, originalBody) {
     "shortcuts://run-shortcut?name=JavPlay&input=text&text=" +
     encodeURIComponent(pageUrl);
   const title = "解析成功 (" + source + "): " + code.toUpperCase();
-  console.log("[JavDB-SenPlayer] " + title);
-  console.log("[JavDB-SenPlayer] " + pageUrl);
+  console.log("[JavDB-Zipym] " + title);
+  console.log("[JavDB-Zipym] " + pageUrl);
 
   if (typeof $notification !== "undefined" && $notification.post) {
     try {
